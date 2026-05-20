@@ -16,8 +16,12 @@ COPY requirements.txt .
 # Install dependencies directly into the global container environment
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Expose the port where the ADK Web Playground runs
+# Make the source tree importable without packaging it first
+COPY src ./src
+ENV PYTHONPATH=/workspace/src
+
+# Expose the backend service port
 EXPOSE 8080
 
-# The command keeps the container active or starts your playground launcher
-CMD ["python", "-m", "google_agents_cli", "run"]
+# Default to the backend/frontend container
+CMD ["python", "-m", "backend_app.app"]

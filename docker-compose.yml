@@ -1,17 +1,29 @@
-version: '3.8'
-
 services:
-  agent-runtime:
+  backend:
     build: .
-    container_name: cloud_citadel_runtime
+    container_name: cloud_citadel_backend
     ports:
       - "8080:8080"
     volumes:
-      # Mounts your local project root into the container workspace
       - .:/workspace
     env_file:
-      # Automatically passes local .env properties to the container
       - .env
     environment:
-      # Tells the Google SDK inside the container where to look
-      - GOOGLE_APPLICATION_CREDENTIALS=/workspace/credentials.json
+      - PYTHONPATH=/workspace/src
+      - MCP_SERVER_URL=http://gitlab-mcp:8081
+    depends_on:
+      - gitlab-mcp
+
+  gitlab-mcp:
+    build: .
+    container_name: cloud_citadel_gitlab_mcp
+    command: ["python", "-m", "mcp_server.app"]
+    ports:
+      - "8081:8081"
+    volumes:
+      - .:/workspace
+    env_file:
+      - .env
+    environment:
+      - PYTHONPATH=/workspace/src
+      - MCP_SERVER_PORT=8081

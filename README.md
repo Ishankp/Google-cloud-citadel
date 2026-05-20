@@ -1,2 +1,32 @@
 # Cloud-Citadel
-An AI agent application that would both attempt to attack and defend a cloud application to show security vulnerability and create unit test to ensures that future similar mistakes won't happena gian
+
+Cloud-Citadel is built as two Docker services:
+
+1. A backend/frontend service that hosts the UI and orchestrates agent requests.
+2. A GitLab MCP service that answers backend requests with simulated GitLab operations.
+
+The important design rule is that the backend never depends on a single MCP implementation. It only talks to the MCP service URL, so you can swap the GitLab MCP container later without rewriting the frontend or orchestration layer.
+
+## How It Is Structured
+
+- `backend_app`: FastAPI backend/frontend and agent orchestration.
+- `mcp_server`: GitLab MCP service implementation.
+- `docker-compose.yml`: wires both services together on one network.
+
+## Swapping The MCP Server
+
+Set `MCP_SERVER_URL` in the backend container to point at another MCP-compatible service.
+
+Example:
+
+```bash
+set MCP_SERVER_URL=http://gitlab-mcp:8081
+```
+
+## Running
+
+```bash
+docker compose up --build
+```
+
+The backend frontend is available on port `8080` and the MCP server listens on port `8081`.
