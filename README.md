@@ -11,6 +11,8 @@ The important design rule is that the backend never depends on a single MCP impl
 
 - `backend_app`: FastAPI backend/frontend and agent orchestration.
 - `mcp_server`: GitLab MCP service implementation.
+- `backend/Dockerfile`: Dockerfile for the backend/frontend container.
+- `mcp-server/Dockerfile`: Dockerfile for the GitLab MCP container.
 - `docker-compose.yml`: wires both services together on one network.
 
 ## Swapping The MCP Server

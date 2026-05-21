@@ -4,7 +4,7 @@ FROM python:3.11-slim
 # Set the working directory inside the container
 WORKDIR /workspace
 
-# Install basic system tools if needed (like curl or git)
+# Install basic system tools if needed
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
@@ -20,8 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src ./src
 ENV PYTHONPATH=/workspace/src
 
-# Expose the backend service port
-EXPOSE 8080
+# Expose the MCP service port
+EXPOSE 8081
 
-# Default to the backend/frontend container
-CMD ["python", "-m", "backend_app.app"]
+# Start the MCP server
+CMD ["uvicorn", "mcp_server.app:app", "--host", "0.0.0.0", "--port", "8081"]
