@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cloud-Citadel</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08111f;
+      --bg-soft: #0d1627;
+      --panel: rgba(14, 23, 40, 0.92);
+      --line: #22314b;
+      --text: #e8eef8;
+      --muted: #9cb0ca;
+      --accent: #66d9ff;
+      --accent-2: #86a0ff;
+      --good: #4be39a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(102, 217, 255, 0.18), transparent 28%),
+        radial-gradient(circle at top right, rgba(134, 160, 255, 0.15), transparent 22%),
+        linear-gradient(180deg, #09111f 0%, #060b15 100%);
+      min-height: 100vh;
+    }
+
+    .shell {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    .hero {
+      display: grid;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      width: fit-content;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      background: rgba(11, 18, 31, 0.7);
+      font-size: 13px;
+    }
+
+    .title {
+      margin: 0;
+      font-size: clamp(34px, 5vw, 58px);
+      letter-spacing: -0.04em;
+      line-height: 0.95;
+    }
+
+    .subtitle {
+      margin: 0;
+      max-width: 900px;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.6;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 12px 0 28px;
+    }
+
+    .stat {
+      border: 1px solid var(--line);
+      background: rgba(11, 18, 31, 0.7);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .stat-label {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: 0 18px 70px rgba(0, 0, 0, 0.24);
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 20px;
+    }
+
+    .card p.helper {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    label {
+      display: block;
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.02em;
+    }
+
+    input,
+    textarea {
+      width: 100%;
+      background: var(--bg-soft);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 15px;
+      outline: none;
+    }
+
+    input:focus,
+    textarea:focus {
+      border-color: rgba(102, 217, 255, 0.7);
+      box-shadow: 0 0 0 3px rgba(102, 217, 255, 0.12);
+    }
+
+    textarea {
+      min-height: 140px;
+      resize: vertical;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 12px 18px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #07111d;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(1.05);
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .result-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .result-block {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      background: rgba(7, 14, 25, 0.84);
+    }
+
+    .result-block h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .result-block pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: rgba(75, 227, 154, 0.12);
+      color: var(--good);
+      border: 1px solid rgba(75, 227, 154, 0.25);
+      font-size: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .stats,
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <div class="eyebrow">Single-container backend and frontend</div>
+      <h1 class="title">Cloud-Citadel</h1>
+      <p class="subtitle">
+        This backend container serves the UI and the API together. Enter a GitLab repository URL and the backend will forward it to the MCP service over the Docker network.
+      </p>
+    </section>
+
+    <section class="stats">
+      <div class="stat">
+        <span class="stat-label">Runtime</span>
+        <p class="stat-value">FastAPI + Uvicorn</p>
+      </div>
+      <div class="stat">
+        <span class="stat-label">UI</span>
+        <p class="stat-value">Served from backend_app</p>
+      </div>
+      <div class="stat">
+        <span class="stat-label">MCP target</span>
+        <p class="stat-value">GitLab MCP service</p>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Fetch Repo Report</h2>
+        <p class="helper">Submit a GitLab repository URL. The backend will send it to the MCP container and render the report here.</p>
+        <form id="run-form">
+          <label for="project_url">GitLab Repository URL</label>
+          <input id="project_url" name="project_url" value="{{ default_project_url }}" />
+
+          <div class="actions">
+            <button type="submit">Fetch Report</button>
+            <span class="status" id="status">Ready</span>
+          </div>
+        </form>
+      </article>
+
+      <article class="card">
+        <h2>Latest Result</h2>
+        <p class="helper">The backend response appears below as a report summary plus the full JSON payload.</p>
+        <div class="result-grid">
+          <div class="result-block">
+            <h3>Report Summary</h3>
+            <pre id="report-summary">No run yet.</pre>
+          </div>
+          <div class="result-block">
+            <h3>Payload</h3>
+            <pre id="payload">{}</pre>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('run-form');
+    const status = document.getElementById('status');
+    const reportSummary = document.getElementById('report-summary');
+    const payload = document.getElementById('payload');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      status.textContent = 'Fetching report...';
+
+      const data = Object.fromEntries(new FormData(form).entries());
+      try {
+        const response = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(data),
+        });
+        const result = await response.json();
+        reportSummary.textContent = result.report?.summary ?? 'No report summary returned.';
+        payload.textContent = JSON.stringify(result, null, 2);
+        status.textContent = 'Done';
+      } catch (error) {
+        status.textContent = 'Request failed';
+        payload.textContent = JSON.stringify({ error: String(error) }, null, 2);
+      }
+    });
+  </script>
+</body>
+</html>
