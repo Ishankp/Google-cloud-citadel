@@ -13,10 +13,16 @@ from backend_app.mcp_client import MCPClient
 
 app = FastAPI(title="Cloud-Citadel Backend")
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
+SCRATCH_DOWNLOAD_DIR = Path(__file__).resolve().parents[2] / "temp_code" / "downloads"
 
 
 def get_mcp_client() -> MCPClient:
     return MCPClient(os.getenv("MCP_SERVER_URL", "http://gitlab-mcp:8081"))
+
+
+@app.on_event("startup")
+async def ensure_scratch_directory() -> None:
+    SCRATCH_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class TreeRequest(BaseModel):
