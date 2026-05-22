@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
 from backend_app.mcp_client import MCPClient
 
@@ -16,6 +17,17 @@ templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "tem
 
 def get_mcp_client() -> MCPClient:
     return MCPClient(os.getenv("MCP_SERVER_URL", "http://gitlab-mcp:8081"))
+
+
+class TreeRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    path: str = Field(default="")
+
+
+class DownloadRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    selected_folder: str = Field(default="")
+    download_path: str = Field(default="temp_code/downloads")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -32,12 +44,30 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/run")
-async def run_report(project_url: str = Form(...)) -> JSONResponse:
+@app.post("/api/tree")
+async def tree(request: TreeRequest) -> JSONResponse:
     client = get_mcp_client()
-    report = await client.project_report(project_url)
+    repository_tree = await client.project_tree(request.project_url, request.path)
+    payload = {
+        "project_url": request.project_url,
+        "path": request.path,
+        "tree": repository_tree,
+    }
+    return JSONResponse(payload)
+
+
+@app.post("/api/run")
+async def run_report(
+    project_url: str = Form(...),
+    selected_folder: str = Form(default=""),
+    download_path: str = Form(default="temp_code/downloads"),
+) -> JSONResponse:
+    client = get_mcp_client()
+    report = await client.project_report(project_url, selected_folder, download_path)
     payload = {
         "project_url": project_url,
+        "selected_folder": selected_folder,
+        "download_path": download_path,
         "report": report,
     }
     return JSONResponse(payload)

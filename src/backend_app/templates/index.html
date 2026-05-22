@@ -104,6 +104,10 @@
       gap: 18px;
     }
 
+    .wide {
+      margin-top: 18px;
+    }
+
     .card {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -209,6 +213,62 @@
       line-height: 1.55;
     }
 
+    .browser {
+      display: grid;
+      gap: 14px;
+    }
+
+    .browser-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .breadcrumb {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+
+    .crumb,
+    .folder-item,
+    .up-link {
+      border: 1px solid var(--line);
+      background: rgba(11, 18, 31, 0.9);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .folder-grid,
+    .file-grid {
+      display: grid;
+      gap: 8px;
+    }
+
+    .folder-item {
+      border-radius: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+    }
+
+    .folder-item span {
+      color: var(--muted);
+    }
+
+    .folder-note {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0;
+    }
+
     .badge {
       display: inline-flex;
       align-items: center;
@@ -256,25 +316,44 @@
 
     <section class="grid">
       <article class="card">
-        <h2>Fetch Repo Report</h2>
-        <p class="helper">Submit a GitLab repository URL. The backend will send it to the MCP container and render the report here.</p>
+        <h2>Browse Repo Structure</h2>
+        <p class="helper">Submit a GitLab repository URL, browse folders, and choose the path you want to download into local storage.</p>
         <form id="run-form">
           <label for="project_url">GitLab Repository URL</label>
           <input id="project_url" name="project_url" value="{{ default_project_url }}" />
 
+          <label for="download_path">Local Download Path</label>
+          <input id="download_path" name="download_path" value="temp_code/downloads" />
+
           <div class="actions">
-            <button type="submit">Fetch Report</button>
+            <button type="button" id="load-tree">Load Folders</button>
+            <button type="submit">Prepare Download</button>
             <span class="status" id="status">Ready</span>
           </div>
         </form>
       </article>
 
       <article class="card">
+        <h2>Folder Browser</h2>
+        <p class="helper">Click into folders to traverse the repository. Use the selected folder to prepare your local download path.</p>
+        <div class="browser">
+          <div class="browser-header">
+            <span class="badge" id="selected-folder">Selected: root</span>
+            <button type="button" class="up-link" id="select-current">Use current folder</button>
+          </div>
+          <div class="breadcrumb" id="breadcrumb"></div>
+          <div id="tree-message" class="folder-note">Load a repository to begin browsing.</div>
+          <div class="folder-grid" id="folder-grid"></div>
+          <div class="file-grid" id="file-grid"></div>
+        </div>
+      </article>
+
+      <article class="card wide" style="grid-column: 1 / -1;">
         <h2>Latest Result</h2>
-        <p class="helper">The backend response appears below as a report summary plus the full JSON payload.</p>
+        <p class="helper">The backend response appears below as a download plan and the full JSON payload.</p>
         <div class="result-grid">
           <div class="result-block">
-            <h3>Report Summary</h3>
+            <h3>Plan Summary</h3>
             <pre id="report-summary">No run yet.</pre>
           </div>
           <div class="result-block">
@@ -291,12 +370,110 @@
     const status = document.getElementById('status');
     const reportSummary = document.getElementById('report-summary');
     const payload = document.getElementById('payload');
+    const loadTreeButton = document.getElementById('load-tree');
+    const selectCurrentButton = document.getElementById('select-current');
+    const selectedFolderBadge = document.getElementById('selected-folder');
+    const breadcrumb = document.getElementById('breadcrumb');
+    const folderGrid = document.getElementById('folder-grid');
+    const fileGrid = document.getElementById('file-grid');
+    const treeMessage = document.getElementById('tree-message');
+    const projectUrlInput = document.getElementById('project_url');
+    const downloadPathInput = document.getElementById('download_path');
+
+    let currentPath = '';
+    let selectedFolder = '';
+
+    function normalizePath(path) {
+      return path ? path.replace(/^\/+|\/+$/g, '') : '';
+    }
+
+    function updateSelectedFolder(path) {
+      selectedFolder = normalizePath(path);
+      selectedFolderBadge.textContent = `Selected: ${selectedFolder || 'root'}`;
+    }
+
+    function renderBreadcrumb(items) {
+      breadcrumb.innerHTML = '';
+      items.forEach((item) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'crumb';
+        button.textContent = item.label;
+        button.addEventListener('click', () => loadTree(item.path));
+        breadcrumb.appendChild(button);
+      });
+    }
+
+    function renderTree(tree) {
+      currentPath = tree.path || '';
+      treeMessage.textContent = tree.path ? `Browsing: ${tree.path}` : 'Browsing: repository root';
+      renderBreadcrumb(tree.breadcrumb ?? []);
+
+      folderGrid.innerHTML = '';
+      fileGrid.innerHTML = '';
+
+      const folders = tree.folders ?? [];
+      const files = tree.files ?? [];
+
+      folders.forEach((folder) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'folder-item';
+        button.innerHTML = `<strong>${folder.name}</strong><span>Open folder</span>`;
+        button.addEventListener('click', () => {
+          updateSelectedFolder(folder.path);
+          loadTree(folder.path);
+        });
+        folderGrid.appendChild(button);
+      });
+
+      files.forEach((file) => {
+        const item = document.createElement('div');
+        item.className = 'folder-item';
+        item.innerHTML = `<strong>${file.name}</strong><span>File</span>`;
+        fileGrid.appendChild(item);
+      });
+
+      if (folders.length === 0) {
+        folderGrid.innerHTML = '<p class="folder-note">No subfolders at this level.</p>';
+      }
+
+      if (files.length === 0) {
+        fileGrid.innerHTML = '<p class="folder-note">No files at this level.</p>';
+      }
+    }
+
+    async function loadTree(path = '') {
+      const projectUrl = projectUrlInput.value.trim();
+      if (!projectUrl) {
+        treeMessage.textContent = 'Add a GitLab repository URL first.';
+        return;
+      }
+
+      status.textContent = 'Loading folders...';
+      try {
+        const response = await fetch('/api/tree', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_url: projectUrl, path }),
+        });
+        const result = await response.json();
+        renderTree(result.tree ?? {});
+        updateSelectedFolder(path);
+        status.textContent = 'Folders loaded';
+      } catch (error) {
+        treeMessage.textContent = 'Failed to load repository tree.';
+        status.textContent = 'Request failed';
+        payload.textContent = JSON.stringify({ error: String(error) }, null, 2);
+      }
+    }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      status.textContent = 'Fetching report...';
+      status.textContent = 'Preparing download...';
 
       const data = Object.fromEntries(new FormData(form).entries());
+      data.selected_folder = selectedFolder;
       try {
         const response = await fetch('/api/run', {
           method: 'POST',
@@ -312,6 +489,14 @@
         payload.textContent = JSON.stringify({ error: String(error) }, null, 2);
       }
     });
+
+    loadTreeButton.addEventListener('click', () => loadTree(currentPath));
+
+    selectCurrentButton.addEventListener('click', () => {
+      updateSelectedFolder(currentPath);
+    });
+
+    updateSelectedFolder('');
   </script>
 </body>
 </html>
