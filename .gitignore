@@ -1,6 +1,7 @@
 # Sensitive credentials - never commit
 credentials.json
 .env
+temp_code/
 
 # Python
 __pycache__/
