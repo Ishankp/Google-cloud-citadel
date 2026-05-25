@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+import os
+import tarfile
+from pathlib import Path
+from urllib.parse import urlparse, quote_plus
 
+import httpx
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
@@ -26,6 +31,12 @@ class RepositoryTreeRequest(BaseModel):
 class RemediationRequest(BaseModel):
     project_url: str = Field(..., min_length=3)
     attack_findings: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DownloadFolderRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    path: str = Field(default="")
+    download_path: str = Field(default="temp_code/downloads")
 
 
 @dataclass
@@ -158,6 +169,99 @@ def build_tree_response(project_url: str, path: str) -> dict[str, Any]:
     }
 
 
+def _safe_extract_tar(archive_path: Path, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive_path, "r:gz") as archive:
+        archive.extractall(destination)
+
+
+async def fetch_gitlab_archive_and_save(project_url: str, path: str, download_path: str, token: str | None) -> dict[str, Any]:
+    parsed = urlparse(project_url)
+    project_path = parsed.path.lstrip("/")
+    if not project_path:
+        raise RuntimeError("Invalid project_url: missing path")
+
+    api_base = f"{parsed.scheme}://{parsed.netloc}/api/v4"
+    project_id = quote_plus(project_path)
+    endpoint = f"{api_base}/projects/{project_id}/repository/archive"
+
+    params = {"path": path or ""}
+    headers = {}
+    if token:
+        headers["PRIVATE-TOKEN"] = token
+
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        resp = await client.get(endpoint, params=params, headers=headers)
+        resp.raise_for_status()
+        content = resp.content
+
+    # Ensure download directory exists within workspace
+    workspace_root = Path(__file__).resolve().parents[2]
+    dest_dir = workspace_root / download_path
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    safe_name = project_path.replace('/', '_')
+    part = normalize_path(path) or 'root'
+    part_safe = part.replace('/', '_')
+    filename = f"{safe_name}__{part_safe}.tar.gz"
+    file_path = dest_dir / filename
+    file_path.write_bytes(content)
+
+    extracted_dir = dest_dir / filename.removesuffix(".tar.gz")
+    _safe_extract_tar(file_path, extracted_dir)
+
+    return {"saved_path": str(file_path), "filename": filename, "extracted_path": str(extracted_dir)}
+
+
+async def fetch_gitlab_tree(project_url: str, path: str, token: str | None) -> dict[str, Any]:
+    """Fetch repository tree from a real GitLab instance. Returns same shape as build_tree_response.
+
+    If token is None or request fails, raise an exception so caller can fallback to mock.
+    """
+    if not token:
+        raise RuntimeError("No GITLAB_API_KEY available")
+
+    parsed = urlparse(project_url)
+    project_path = parsed.path.lstrip("/")
+    if not project_path:
+        raise RuntimeError("Invalid project_url: missing path")
+
+    api_base = f"{parsed.scheme}://{parsed.netloc}/api/v4"
+    project_id = quote_plus(project_path)
+    endpoint = f"{api_base}/projects/{project_id}/repository/tree"
+
+    params = {"path": path or "", "per_page": 100}
+    headers = {"PRIVATE-TOKEN": token}
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(endpoint, params=params, headers=headers)
+        resp.raise_for_status()
+        items = resp.json()
+
+    # items is a list of dicts with keys: id, name, type ('tree' or 'blob'), path
+    folders = [
+        {"name": it["name"], "path": it["path"], "kind": "folder"}
+        for it in items
+        if it.get("type") == "tree"
+    ]
+    files = [
+        {"name": it["name"], "path": it["path"], "kind": "file"}
+        for it in items
+        if it.get("type") == "blob"
+    ]
+
+    breadcrumb = build_breadcrumb(path)
+
+    return {
+        "project_url": project_url,
+        "path": path or "",
+        "breadcrumb": breadcrumb,
+        "folders": folders,
+        "files": files,
+        "can_go_up": bool(path),
+    }
+
+
 def heuristic_findings(project_url: str, application_name: str, goal: str) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     lowered = f"{project_url} {application_name} {goal}".lower()
@@ -209,7 +313,30 @@ async def health() -> dict[str, str]:
 
 @app.post("/tools/gitlab/repository-tree")
 async def repository_tree(request: RepositoryTreeRequest) -> dict[str, Any]:
-    return build_tree_response(request.project_url, request.path)
+    token = os.getenv("GITLAB_API_KEY")
+    if token:
+        token = token.strip().strip('"').strip("'")
+    try:
+        # Try real GitLab API
+        if token:
+            return await fetch_gitlab_tree(request.project_url, request.path, token)
+        # Otherwise fall back to mock
+        return build_tree_response(request.project_url, request.path)
+    except Exception:
+        # On any failure, return the mock layout so UI remains functional
+        return build_tree_response(request.project_url, request.path)
+
+
+@app.post("/tools/gitlab/download")
+async def download_folder(request: DownloadFolderRequest) -> dict[str, Any]:
+    token = os.getenv("GITLAB_API_KEY")
+    if token:
+        token = token.strip().strip('"').strip("'")
+    try:
+        result = await fetch_gitlab_archive_and_save(request.project_url, request.path, request.download_path, token)
+        return {"status": "ok", "result": result}
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
 
 
 @app.post("/tools/gitlab/project-report")

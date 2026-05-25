@@ -320,7 +320,7 @@
         <p class="helper">Submit a GitLab repository URL, browse folders, and choose the path you want to download into local storage.</p>
         <form id="run-form">
           <label for="project_url">GitLab Repository URL</label>
-          <input id="project_url" name="project_url" value="{{ default_project_url }}" />
+          <input id="project_url" name="project_url" value="" placeholder="Paste GitLab repository URL (optional)" />
 
           <label for="download_path">Local Download Path</label>
           <input id="download_path" name="download_path" value="temp_code/downloads" />
@@ -382,6 +382,7 @@
 
     let currentPath = '';
     let selectedFolder = '';
+    let lastProjectUrl = '';
 
     function normalizePath(path) {
       return path ? path.replace(/^\/+|\/+$/g, '') : '';
@@ -450,6 +451,17 @@
         return;
       }
 
+      // If the project URL changed since last load, clear previous tree and selection
+      if (projectUrl !== lastProjectUrl) {
+        currentPath = '';
+        updateSelectedFolder('');
+        folderGrid.innerHTML = '';
+        fileGrid.innerHTML = '';
+        breadcrumb.innerHTML = '';
+        treeMessage.textContent = 'Loading repository for: ' + projectUrl;
+        lastProjectUrl = projectUrl;
+      }
+
       status.textContent = 'Loading folders...';
       try {
         const response = await fetch('/api/tree', {
@@ -461,10 +473,12 @@
         renderTree(result.tree ?? {});
         updateSelectedFolder(path);
         status.textContent = 'Folders loaded';
+        treeMessage.textContent = `Loaded ${result.tree.folders.length} folders, ${result.tree.files.length} files`;
       } catch (error) {
         treeMessage.textContent = 'Failed to load repository tree.';
         status.textContent = 'Request failed';
         payload.textContent = JSON.stringify({ error: String(error) }, null, 2);
+        lastProjectUrl = '';
       }
     }
 
@@ -490,7 +504,13 @@
       }
     });
 
-    loadTreeButton.addEventListener('click', () => loadTree(currentPath));
+    loadTreeButton.addEventListener('click', () => {
+      // Reset to root and clear previous selection before loading
+      currentPath = '';
+      lastProjectUrl = '';
+      updateSelectedFolder('');
+      loadTree('');
+    });
 
     selectCurrentButton.addEventListener('click', () => {
       updateSelectedFolder(currentPath);

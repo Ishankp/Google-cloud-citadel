@@ -70,10 +70,18 @@ async def run_report(
 ) -> JSONResponse:
     client = get_mcp_client()
     report = await client.project_report(project_url, selected_folder, download_path)
+    download_result = None
+    if selected_folder:
+        try:
+            download_resp = await client.download_folder(project_url, selected_folder, download_path)
+            download_result = download_resp
+        except Exception as exc:
+            download_result = {"status": "error", "error": str(exc)}
     payload = {
         "project_url": project_url,
         "selected_folder": selected_folder,
         "download_path": download_path,
         "report": report,
+        "download": download_result,
     }
     return JSONResponse(payload)
