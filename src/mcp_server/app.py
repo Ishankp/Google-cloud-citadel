@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 import os
 import tarfile
@@ -12,161 +11,13 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 
-app = FastAPI(title="Cloud-Citadel GitLab MCP")
-
-
-class ProjectReportRequest(BaseModel):
-    project_url: str = Field(..., min_length=3)
-    application_name: str = Field(..., min_length=1)
-    goal: str = Field(..., min_length=1)
-    selected_folder: str = Field(default="")
-    download_path: str = Field(default="")
-
-
-class RepositoryTreeRequest(BaseModel):
-    project_url: str = Field(..., min_length=3)
-    path: str = Field(default="")
-
-
-class RemediationRequest(BaseModel):
-    project_url: str = Field(..., min_length=3)
-    attack_findings: list[dict[str, Any]] = Field(default_factory=list)
+app = FastAPI(title="Cloud-Citadel GitLab MCP (minimal)")
 
 
 class DownloadFolderRequest(BaseModel):
     project_url: str = Field(..., min_length=3)
     path: str = Field(default="")
     download_path: str = Field(default="temp_code/downloads")
-
-
-@dataclass
-class GitLabState:
-    issues: list[dict[str, Any]] = field(default_factory=list)
-    issue_counter: int = 1
-
-
-STATE = GitLabState()
-
-
-REPOSITORY_LAYOUT: dict[str, dict[str, list[str]]] = {
-    "": {
-        "folders": ["backend", "docs", "frontend", "scripts", "src", "tests"],
-        "files": ["README.md", "docker-compose.yml", "requirements.txt"],
-    },
-    "backend": {
-        "folders": ["api", "services"],
-        "files": ["Dockerfile"],
-    },
-    "backend/api": {
-        "folders": [],
-        "files": ["routes.py", "auth.py"],
-    },
-    "backend/services": {
-        "folders": [],
-        "files": ["gitlab_service.py", "download_service.py"],
-    },
-    "docs": {
-        "folders": [],
-        "files": ["setup.md", "architecture.md"],
-    },
-    "frontend": {
-        "folders": ["public", "src"],
-        "files": ["index.html"],
-    },
-    "frontend/public": {
-        "folders": [],
-        "files": ["favicon.ico"],
-    },
-    "frontend/src": {
-        "folders": ["components", "pages"],
-        "files": ["main.tsx"],
-    },
-    "frontend/src/components": {
-        "folders": [],
-        "files": ["FolderBrowser.tsx", "PathSelector.tsx"],
-    },
-    "frontend/src/pages": {
-        "folders": [],
-        "files": ["Home.tsx"],
-    },
-    "scripts": {
-        "folders": [],
-        "files": ["bootstrap.ps1", "bootstrap.sh"],
-    },
-    "src": {
-        "folders": ["backend_app", "mcp_server", "shared"],
-        "files": [],
-    },
-    "src/backend_app": {
-        "folders": ["templates"],
-        "files": ["app.py", "mcp_client.py"],
-    },
-    "src/backend_app/templates": {
-        "folders": [],
-        "files": ["index.html"],
-    },
-    "src/mcp_server": {
-        "folders": [],
-        "files": ["app.py"],
-    },
-    "src/shared": {
-        "folders": [],
-        "files": ["README.md"],
-    },
-    "tests": {
-        "folders": [],
-        "files": ["test_app.py"],
-    },
-}
-
-
-def normalize_path(path: str) -> str:
-    cleaned = path.strip().strip("/")
-    return cleaned
-
-
-def build_breadcrumb(path: str) -> list[dict[str, str]]:
-    normalized = normalize_path(path)
-    crumbs = [{"label": "root", "path": ""}]
-    if not normalized:
-        return crumbs
-
-    parts = normalized.split("/")
-    current = []
-    for part in parts:
-        current.append(part)
-        crumbs.append({"label": part, "path": "/".join(current)})
-    return crumbs
-
-
-def build_tree_response(project_url: str, path: str) -> dict[str, Any]:
-    normalized = normalize_path(path)
-    layout = REPOSITORY_LAYOUT.get(normalized)
-    if layout is None:
-        layout = {"folders": [], "files": []}
-
-    return {
-        "project_url": project_url,
-        "path": normalized,
-        "breadcrumb": build_breadcrumb(normalized),
-        "folders": [
-            {
-                "name": folder,
-                "path": f"{normalized}/{folder}".strip("/"),
-                "kind": "folder",
-            }
-            for folder in layout["folders"]
-        ],
-        "files": [
-            {
-                "name": file_name,
-                "path": f"{normalized}/{file_name}".strip("/"),
-                "kind": "file",
-            }
-            for file_name in layout["files"]
-        ],
-        "can_go_up": bool(normalized),
-    }
 
 
 def _safe_extract_tar(archive_path: Path, destination: Path) -> None:
@@ -201,9 +52,8 @@ async def fetch_gitlab_archive_and_save(project_url: str, path: str, download_pa
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     safe_name = project_path.replace('/', '_')
-    part = normalize_path(path) or 'root'
-    part_safe = part.replace('/', '_')
-    filename = f"{safe_name}__{part_safe}.tar.gz"
+    part = (path or 'root').replace('/', '_')
+    filename = f"{safe_name}__{part}.tar.gz"
     file_path = dest_dir / filename
     file_path.write_bytes(content)
 
@@ -213,53 +63,21 @@ async def fetch_gitlab_archive_and_save(project_url: str, path: str, download_pa
     return {"saved_path": str(file_path), "filename": filename, "extracted_path": str(extracted_dir)}
 
 
-async def fetch_gitlab_tree(project_url: str, path: str, token: str | None) -> dict[str, Any]:
-    """Fetch repository tree from a real GitLab instance. Returns same shape as build_tree_response.
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
 
-    If token is None or request fails, raise an exception so caller can fallback to mock.
-    """
-    if not token:
-        raise RuntimeError("No GITLAB_API_KEY available")
 
-    parsed = urlparse(project_url)
-    project_path = parsed.path.lstrip("/")
-    if not project_path:
-        raise RuntimeError("Invalid project_url: missing path")
-
-    api_base = f"{parsed.scheme}://{parsed.netloc}/api/v4"
-    project_id = quote_plus(project_path)
-    endpoint = f"{api_base}/projects/{project_id}/repository/tree"
-
-    params = {"path": path or "", "per_page": 100}
-    headers = {"PRIVATE-TOKEN": token}
-
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.get(endpoint, params=params, headers=headers)
-        resp.raise_for_status()
-        items = resp.json()
-
-    # items is a list of dicts with keys: id, name, type ('tree' or 'blob'), path
-    folders = [
-        {"name": it["name"], "path": it["path"], "kind": "folder"}
-        for it in items
-        if it.get("type") == "tree"
-    ]
-    files = [
-        {"name": it["name"], "path": it["path"], "kind": "file"}
-        for it in items
-        if it.get("type") == "blob"
-    ]
-
-    breadcrumb = build_breadcrumb(path)
-
-    return {
-        "project_url": project_url,
-        "path": path or "",
-        "breadcrumb": breadcrumb,
-        "folders": folders,
-        "files": files,
-        "can_go_up": bool(path),
-    }
+@app.post("/tools/gitlab/download")
+async def download_folder(request: DownloadFolderRequest) -> dict[str, Any]:
+    token = os.getenv("GITLAB_API_KEY")
+    if token:
+        token = token.strip().strip('"').strip("'")
+    try:
+        result = await fetch_gitlab_archive_and_save(request.project_url, request.path, request.download_path, token)
+        return {"status": "ok", "result": result}
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
 
 
 def heuristic_findings(project_url: str, application_name: str, goal: str) -> list[dict[str, Any]]:

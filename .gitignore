@@ -3,6 +3,9 @@ credentials.json
 .env
 temp_code/
 
+# Ignore other env variants
+.env.*
+
 # Python
 __pycache__/
 *.py[cod]
@@ -31,6 +34,9 @@ share/python-wheels/
 *.egg
 PIPFILE.lock
 
+# Virtualenv
+.venv/
+
 # IDE
 .vscode/
 .idea/
@@ -38,3 +44,28 @@ PIPFILE.lock
 *.swo
 *~
 .DS_Store
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Testing / coverage
+.pytest_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Logs
+*.log
+
+# Docker
+docker-compose.override.yml
+
+# Misc keys and certificates
+*.pem
+*.key
