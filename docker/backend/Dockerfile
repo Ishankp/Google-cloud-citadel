@@ -20,8 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src ./src
 ENV PYTHONPATH=/workspace/src
 
-# Expose the MCP service port
-EXPOSE 8081
+# Expose the backend service port
+EXPOSE 8080
 
-# Start the MCP server
-CMD ["uvicorn", "mcp_server.app:app", "--host", "0.0.0.0", "--port", "8081"]
+# Start the backend/frontend service
+CMD ["uvicorn", "backend_app.app:app", "--host", "0.0.0.0", "--port", "8080"]

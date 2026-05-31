@@ -2,7 +2,7 @@ services:
   backend:
     build:
       context: .
-      dockerfile: backend/Dockerfile
+      dockerfile: docker/backend/Dockerfile
     container_name: cloud_citadel_backend
     ports:
       - "8080:8080"
@@ -19,7 +19,7 @@ services:
   gitlab-mcp:
     build:
       context: .
-      dockerfile: mcp-server/Dockerfile
+      dockerfile: docker/mcp-server/Dockerfile
     container_name: cloud_citadel_gitlab_mcp
     ports:
       - "8081:8081"
