@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0",
+  "repo_path": "C:\\Users\\Aidan\\OneDrive\\Desktop\\hackathon 2\\vulnerable_dummy_app.py",
+  "total_files": 1,
+  "total_findings": 13,
+  "findings": [
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 70,
+      "severity": "critical",
+      "category": "injection",
+      "confidence": 0.9,
+      "comment": "Possible SQL injection from string-built query.",
+      "suggested_fix": "Use parameterized SQL queries."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 38,
+      "severity": "critical",
+      "category": "injection",
+      "confidence": 0.9,
+      "comment": "Possible command injection using shell=True.",
+      "suggested_fix": "Avoid shell=True and pass arguments as a list."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 61,
+      "severity": "critical",
+      "category": "injection",
+      "confidence": 0.9,
+      "comment": "Unsafe deserialization using pickle.loads.",
+      "suggested_fix": "Do not deserialize untrusted data with pickle."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 26,
+      "severity": "high",
+      "category": "secrets",
+      "confidence": 0.9,
+      "comment": "Possible hardcoded secret or credential.",
+      "suggested_fix": "Move secrets into environment variables or a secret manager."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 46,
+      "severity": "high",
+      "category": "path_traversal",
+      "confidence": 0.9,
+      "comment": "Possible path traversal from user-controlled file path.",
+      "suggested_fix": "Normalize paths and restrict reads to an allowed directory."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 81,
+      "severity": "high",
+      "category": "ssrf",
+      "confidence": 0.9,
+      "comment": "Possible SSRF from fetching a user-controlled URL.",
+      "suggested_fix": "Validate URLs and block internal/private network targets."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 103,
+      "severity": "high",
+      "category": "data_leak",
+      "confidence": 0.9,
+      "comment": "Environment variables may be exposed.",
+      "suggested_fix": "Never return environment variables in HTTP responses."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 115,
+      "severity": "medium",
+      "category": "insecure_config",
+      "confidence": 0.9,
+      "comment": "Debug mode appears to be enabled.",
+      "suggested_fix": "Disable debug mode in production."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 54,
+      "severity": "medium",
+      "category": "xss",
+      "confidence": 0.9,
+      "comment": "Possible reflected XSS from unsanitized user input in HTML response.",
+      "suggested_fix": "Escape user input before rendering HTML."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 97,
+      "severity": "medium",
+      "category": "xss",
+      "confidence": 0.9,
+      "comment": "Possible reflected XSS from unsanitized user input in HTML response.",
+      "suggested_fix": "Escape user input before rendering HTML."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 89,
+      "severity": "medium",
+      "category": "access_control",
+      "confidence": 0.9,
+      "comment": "Possible open redirect.",
+      "suggested_fix": "Only allow redirects to trusted relative paths or allowlisted domains."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 108,
+      "severity": "medium",
+      "category": "insecure_config",
+      "confidence": 0.9,
+      "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
+      "suggested_fix": "Set secure=True, httponly=True, and samesite='Lax' or 'Strict'."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 110,
+      "severity": "medium",
+      "category": "insecure_config",
+      "confidence": 0.9,
+      "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
+      "suggested_fix": "Set secure=True, httponly=True, and samesite='Lax' or 'Strict'."
+    }
+  ],
+  "unknown_values": []
+}
