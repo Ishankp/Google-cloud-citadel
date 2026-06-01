@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "repo_path": "C:\\Users\\Aidan\\OneDrive\\Desktop\\hackathon 2\\vulnerable_dummy_app.py",
   "total_files": 1,
-  "total_findings": 13,
+  "total_findings": 14,
   "findings": [
     {
       "file": "vulnerable_dummy_app.py",
@@ -120,6 +120,15 @@
       "confidence": 0.9,
       "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
       "suggested_fix": "Set secure=True, httponly=True, and samesite='Lax' or 'Strict'."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 96,
+      "severity": "medium",
+      "category": "logic_bug",
+      "confidence": 0.9,
+      "comment": "Possible predictable token generation.",
+      "suggested_fix": "Use cryptographically secure random tokens."
     }
   ],
   "unknown_values": []

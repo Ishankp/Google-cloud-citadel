@@ -27,7 +27,7 @@ docker compose up --build -d
 After the build finishes, the services stay running in the background. You can check the backend with:
 
 ```bash
-curl http://localhost:8080/health
+curl http://c/health
 ```
 
 The backend UI is served from port `8080` and the MCP service listens on port `8081`.
