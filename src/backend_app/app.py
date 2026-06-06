@@ -1,3 +1,11 @@
+"""Backend FastAPI application for Cloud-Citadel.
+
+This module exposes the UI endpoints and API routes used by the frontend
+to query repository trees, prepare downloads, and run the static attacker
+scanner. The implementation delegates GitLab-specific requests to the MCP
+service via `MCPClient`.
+"""
+
 from __future__ import annotations
 
 import os
@@ -18,15 +26,24 @@ from backend_app.pipeline.attacker_bot import (
 
 app = FastAPI(title="Cloud-Citadel Backend")
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
+
+# Directory where downloaded archives will be extracted for scanning
 SCRATCH_DOWNLOAD_DIR = Path(__file__).resolve().parents[2] / "temp_code" / "downloads"
 
 
 def get_mcp_client() -> MCPClient:
+    """Create an MCPClient instance using the configured MCP server URL.
+
+    The environment variable `MCP_SERVER_URL` may be set in Docker compose
+    or the shell; otherwise the default service host is used.
+    """
     return MCPClient(os.getenv("MCP_SERVER_URL", "http://gitlab-mcp:8081"))
 
 
 @app.on_event("startup")
 async def ensure_scratch_directory() -> None:
+    # Ensure the local download directory exists at startup so later
+    # download/extraction operations do not fail due to missing folders.
     SCRATCH_DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -57,6 +74,11 @@ async def health() -> dict[str, str]:
 
 @app.post("/api/tree")
 async def tree(request: TreeRequest) -> JSONResponse:
+    """Return a repository tree payload for the frontend explorer.
+
+    Errors are normalized to JSON so the frontend can handle error bodies
+    without attempting to parse HTML error pages.
+    """
     try:
         client = get_mcp_client()
         repository_tree = await client.project_tree(request.project_url, request.path)
@@ -67,6 +89,8 @@ async def tree(request: TreeRequest) -> JSONResponse:
         }
         return JSONResponse(payload)
     except Exception as exc:
+        # Return structured JSON for errors to avoid HTML error bodies
+        # causing JSON parse failures in the frontend.
         return JSONResponse({"status": "error", "error": str(exc)}, status_code=500)
 
 
@@ -104,14 +128,16 @@ async def scan_project(
     """Download the selected folder, run the attacker scanner, and return findings."""
     try:
         client = get_mcp_client()
-        # Ensure the folder is downloaded first
+
+        # Download the selected folder via the MCP service; this returns
+        # the path where the archive was extracted inside the workspace.
         download_resp = await client.download_folder(project_url, selected_folder, download_path)
         extracted_path = download_resp.get("result", {}).get("extracted_path")
 
         if not extracted_path:
             return JSONResponse({"status": "error", "error": "Failed to download or extract repository."}, status_code=502)
 
-        # Load repository files and run the static attacker scan
+        # Run the local static scanner against the extracted repository files
         review_data = load_repo_for_review(extracted_path)
         scanned = run_attacker_scan(review_data)
         report = export_review_report(scanned)
@@ -126,5 +152,5 @@ async def scan_project(
         }
         return JSONResponse(payload)
     except Exception as exc:
-        # Return a structured JSON error so the frontend can always parse responses
+        # Normalize exceptions into JSON for the frontend
         return JSONResponse({"status": "error", "error": str(exc)}, status_code=500)

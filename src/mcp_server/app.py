@@ -1,3 +1,10 @@
+"""Minimal MCP service implementation used by the Cloud-Citadel demo.
+
+This module exposes a tiny API that either proxies requests to the GitLab
+API (when a `GITLAB_API_KEY` is set) or returns mocked responses so the
+frontend remains functional in offline/demo environments.
+"""
+
 from __future__ import annotations
 
 from typing import Any

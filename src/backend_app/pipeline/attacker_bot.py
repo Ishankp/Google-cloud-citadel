@@ -1,3 +1,10 @@
+"""Static analysis helpers used by the attacker pipeline.
+
+This module provides small utilities to load a repository from disk,
+scan files for simple vulnerable patterns, collect findings, and
+export a review report suitable for UI consumption.
+"""
+
 from pathlib import Path
 from typing import Dict, Any
 import json
@@ -33,6 +40,11 @@ UNKNOWN_VALUES = []
 
 
 def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
+    """Load files from `repo_path` into the review data structure.
+
+    The function returns a dict with the repository root and a list of
+    files, each containing content and a placeholder for comments.
+    """
     repo_root = Path(repo_path)
 
     files = []
@@ -41,6 +53,7 @@ def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
         paths = [repo_root]
         base = repo_root.parent
     else:
+        # Walk the tree and collect all regular files
         paths = [p for p in repo_root.rglob("*") if p.is_file()]
         base = repo_root
 
@@ -48,21 +61,17 @@ def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")
         except Exception:
+            # If a file cannot be read, treat it as empty to keep scanning
             content = ""
 
-        files.append(
-            {
-                "path": str(file_path),
-                "relative_path": str(file_path.relative_to(base)),
-                "content": content,
-                "comments": [],
-            }
-        )
+        files.append({
+            "path": str(file_path),
+            "relative_path": str(file_path.relative_to(base)),
+            "content": content,
+            "comments": [],
+        })
 
-    return {
-        "repo_path": str(repo_root),
-        "files": files,
-    }
+    return {"repo_path": str(repo_root), "files": files}
 
 
 def add_code_comment(
@@ -75,47 +84,42 @@ def add_code_comment(
     confidence: float = 0.5,
     suggested_fix: str = "",
 ):
+    # Normalize inputs and ensure values fall within expected enums
     severity = str(severity).lower().strip()
     category = str(category).lower().strip()
 
     if severity not in VALID_SEVERITIES:
-        UNKNOWN_VALUES.append(
-            {
-                "type": "severity",
-                "invalid_value": severity,
-                "replacement": "undefined",
-                "file": relative_path,
-                "line": line,
-            }
-        )
+        UNKNOWN_VALUES.append({
+            "type": "severity",
+            "invalid_value": severity,
+            "replacement": "undefined",
+            "file": relative_path,
+            "line": line,
+        })
         severity = "undefined"
 
     if category not in VALID_CATEGORIES:
-        UNKNOWN_VALUES.append(
-            {
-                "type": "category",
-                "invalid_value": category,
-                "replacement": "undefined",
-                "file": relative_path,
-                "line": line,
-            }
-        )
+        UNKNOWN_VALUES.append({
+            "type": "category",
+            "invalid_value": category,
+            "replacement": "undefined",
+            "file": relative_path,
+            "line": line,
+        })
         category = "undefined"
 
     confidence = max(0.0, min(1.0, float(confidence)))
 
     for file in review_data["files"]:
         if file["relative_path"] == relative_path:
-            file["comments"].append(
-                {
-                    "line": line,
-                    "severity": severity,
-                    "category": category,
-                    "confidence": confidence,
-                    "comment": comment,
-                    "suggested_fix": suggested_fix,
-                }
-            )
+            file["comments"].append({
+                "line": line,
+                "severity": severity,
+                "category": category,
+                "confidence": confidence,
+                "comment": comment,
+                "suggested_fix": suggested_fix,
+            })
             return review_data
 
     raise ValueError(f"File not found: {relative_path}")
