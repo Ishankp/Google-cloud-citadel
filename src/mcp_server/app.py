@@ -20,6 +20,96 @@ class DownloadFolderRequest(BaseModel):
     download_path: str = Field(default="temp_code/downloads")
 
 
+
+class RepositoryTreeRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    path: str = Field(default="")
+
+
+class ProjectReportRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    application_name: str = Field(default="app")
+    goal: str = Field(default="")
+    selected_folder: str = Field(default="")
+    download_path: str = Field(default="temp_code/downloads")
+
+
+class RemediationRequest(BaseModel):
+    project_url: str = Field(..., min_length=3)
+    attack_findings: list[dict[str, Any]] = Field(default_factory=list)
+
+
+# Simple in-memory state for create-issue
+class _State:
+    def __init__(self) -> None:
+        self.issue_counter = 1
+        self.issues: list[dict[str, Any]] = []
+
+
+STATE = _State()
+
+
+async def fetch_gitlab_tree(project_url: str, path: str, token: str | None) -> dict[str, Any]:
+    """Fetch repository tree from GitLab API and convert to the UI format.
+
+    Returns a dict with keys: path, breadcrumb, folders, files
+    """
+    parsed = urlparse(project_url)
+    project_path = parsed.path.lstrip("/")
+    if not project_path:
+        raise RuntimeError("Invalid project_url: missing path")
+
+    api_base = f"{parsed.scheme}://{parsed.netloc}/api/v4"
+    project_id = quote_plus(project_path)
+    endpoint = f"{api_base}/projects/{project_id}/repository/tree"
+
+    params = {"path": path or "", "per_page": 100}
+    headers = {}
+    if token:
+        headers["PRIVATE-TOKEN"] = token
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.get(endpoint, params=params, headers=headers)
+        resp.raise_for_status()
+        items = resp.json()
+
+    folders = []
+    files = []
+    for item in items:
+        if item.get("type") == "tree":
+            folders.append({"name": item.get("name"), "path": item.get("path")})
+        else:
+            files.append({"name": item.get("name"), "path": item.get("path")})
+
+    # Build breadcrumb
+    parts = [p for p in (path or "").split("/") if p]
+    breadcrumb = [{"label": "root", "path": ""}]
+    cur = ""
+    for part in parts:
+        cur = f"{cur}/{part}".lstrip("/")
+        breadcrumb.append({"label": part, "path": cur})
+
+    return {"path": path or "", "breadcrumb": breadcrumb, "folders": folders, "files": files}
+
+
+def build_tree_response(project_url: str, path: str) -> dict[str, Any]:
+    """Return a simple mocked tree response when GitLab API is unavailable."""
+    # Simple mock shows a few common folder names and no files
+    parts = [p for p in (path or "").split("/") if p]
+    breadcrumb = [{"label": "root", "path": ""}]
+    cur = ""
+    for part in parts:
+        cur = f"{cur}/{part}".lstrip("/")
+        breadcrumb.append({"label": part, "path": cur})
+
+    folders = [
+        {"name": "src", "path": (f"{path}/src".lstrip("/")) if path else "src"},
+        {"name": "tests", "path": (f"{path}/tests".lstrip("/")) if path else "tests"},
+    ]
+    files = []
+    return {"path": path or "", "breadcrumb": breadcrumb, "folders": folders, "files": files}
+
+
 def _safe_extract_tar(archive_path: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive_path, "r:gz") as archive:

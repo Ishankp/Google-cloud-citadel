@@ -328,6 +328,7 @@
           <div class="actions">
             <button type="button" id="load-tree">Load Folders</button>
             <button type="submit">Prepare Download</button>
+            <button type="button" id="run-scan">Run Attacker Scan</button>
             <span class="status" id="status">Ready</span>
           </div>
         </form>
@@ -356,6 +357,10 @@
             <h3>Plan Summary</h3>
             <pre id="report-summary">No run yet.</pre>
           </div>
+            <div class="result-block">
+              <h3>Attacker Report</h3>
+              <pre id="attacker-report">No scan run yet.</pre>
+            </div>
           <div class="result-block">
             <h3>Payload</h3>
             <pre id="payload">{}</pre>
@@ -469,7 +474,28 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ project_url: projectUrl, path }),
         });
-        const result = await response.json();
+        const text = await response.text();
+        let result;
+        try {
+          result = JSON.parse(text);
+        } catch (e) {
+          const rawMessage = text || response.statusText || 'Unknown response body';
+          treeMessage.textContent = `Failed to load repository tree: ${rawMessage}`;
+          status.textContent = response.ok ? 'Folders loaded (non-JSON response)' : 'Request failed';
+          payload.textContent = rawMessage;
+          lastProjectUrl = '';
+          return;
+        }
+
+        if (!response.ok || result.status === 'error') {
+          const errorMessage = result.error ?? response.statusText ?? 'Unknown error';
+          treeMessage.textContent = `Failed to load repository tree: ${errorMessage}`;
+          status.textContent = 'Request failed';
+          payload.textContent = JSON.stringify(result, null, 2);
+          lastProjectUrl = '';
+          return;
+        }
+
         renderTree(result.tree ?? {});
         updateSelectedFolder(path);
         status.textContent = 'Folders loaded';
@@ -501,6 +527,42 @@
       } catch (error) {
         status.textContent = 'Request failed';
         payload.textContent = JSON.stringify({ error: String(error) }, null, 2);
+      }
+    });
+
+    const runScanButton = document.getElementById('run-scan');
+    const attackerReport = document.getElementById('attacker-report');
+
+    runScanButton.addEventListener('click', async () => {
+      status.textContent = 'Running attacker scan...';
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.selected_folder = selectedFolder;
+      try {
+        const response = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(data),
+        });
+
+        // Always read as text first to avoid JSON parse errors on HTML/error bodies
+        const text = await response.text();
+        let result;
+        try {
+          result = JSON.parse(text);
+        } catch (e) {
+          // Non-JSON response (HTML or plain text). Show raw body to help debugging.
+          attackerReport.textContent = text;
+          payload.textContent = text;
+          status.textContent = response.ok ? 'Scan complete (non-JSON response)' : 'Scan failed (non-JSON response)';
+          return;
+        }
+
+        attackerReport.textContent = JSON.stringify(result.report ?? result, null, 2);
+        payload.textContent = JSON.stringify(result, null, 2);
+        status.textContent = response.ok ? 'Scan complete' : 'Scan failed';
+      } catch (error) {
+        status.textContent = 'Scan failed';
+        attackerReport.textContent = JSON.stringify({ error: String(error) }, null, 2);
       }
     });
 

@@ -9,6 +9,11 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from backend_app.mcp_client import MCPClient
+from backend_app.pipeline.attacker_bot import (
+    load_repo_for_review,
+    run_attacker_scan,
+    export_review_report,
+)
 
 
 app = FastAPI(title="Cloud-Citadel Backend")
@@ -52,14 +57,17 @@ async def health() -> dict[str, str]:
 
 @app.post("/api/tree")
 async def tree(request: TreeRequest) -> JSONResponse:
-    client = get_mcp_client()
-    repository_tree = await client.project_tree(request.project_url, request.path)
-    payload = {
-        "project_url": request.project_url,
-        "path": request.path,
-        "tree": repository_tree,
-    }
-    return JSONResponse(payload)
+    try:
+        client = get_mcp_client()
+        repository_tree = await client.project_tree(request.project_url, request.path)
+        payload = {
+            "project_url": request.project_url,
+            "path": request.path,
+            "tree": repository_tree,
+        }
+        return JSONResponse(payload)
+    except Exception as exc:
+        return JSONResponse({"status": "error", "error": str(exc)}, status_code=500)
 
 
 @app.post("/api/run")
@@ -85,3 +93,38 @@ async def run_report(
         "download": download_result,
     }
     return JSONResponse(payload)
+
+
+@app.post("/api/scan")
+async def scan_project(
+    project_url: str = Form(...),
+    selected_folder: str = Form(default=""),
+    download_path: str = Form(default="temp_code/downloads"),
+) -> JSONResponse:
+    """Download the selected folder, run the attacker scanner, and return findings."""
+    try:
+        client = get_mcp_client()
+        # Ensure the folder is downloaded first
+        download_resp = await client.download_folder(project_url, selected_folder, download_path)
+        extracted_path = download_resp.get("result", {}).get("extracted_path")
+
+        if not extracted_path:
+            return JSONResponse({"status": "error", "error": "Failed to download or extract repository."}, status_code=502)
+
+        # Load repository files and run the static attacker scan
+        review_data = load_repo_for_review(extracted_path)
+        scanned = run_attacker_scan(review_data)
+        report = export_review_report(scanned)
+
+        payload = {
+            "project_url": project_url,
+            "selected_folder": selected_folder,
+            "download_path": download_path,
+            "download": download_resp,
+            "review": scanned,
+            "report": report,
+        }
+        return JSONResponse(payload)
+    except Exception as exc:
+        # Return a structured JSON error so the frontend can always parse responses
+        return JSONResponse({"status": "error", "error": str(exc)}, status_code=500)
