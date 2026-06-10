@@ -1,134 +1,117 @@
 {
-  "schema_version": "1.0",
   "repo_path": "C:\\Users\\Aidan\\OneDrive\\Desktop\\hackathon 2\\vulnerable_dummy_app.py",
   "total_files": 1,
-  "total_findings": 14,
+  "total_findings": 11,
   "findings": [
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 61,
+      "severity": "critical",
+      "category": "injection",
+      "confidence": 0.8,
+      "status": "likely",
+      "comment": "Possible unsafe deserialization.",
+      "suggested_fix": "Do not deserialize untrusted data. Use a safe format such as JSON with schema validation."
+    },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 70,
       "severity": "critical",
       "category": "injection",
-      "confidence": 0.9,
-      "comment": "Possible SQL injection from string-built query.",
-      "suggested_fix": "Use parameterized SQL queries."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Possible SQL injection from raw query construction.",
+      "suggested_fix": "Use parameterized queries, prepared statements, or a safe ORM API."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 38,
       "severity": "critical",
       "category": "injection",
-      "confidence": 0.9,
-      "comment": "Possible command injection using shell=True.",
-      "suggested_fix": "Avoid shell=True and pass arguments as a list."
-    },
-    {
-      "file": "vulnerable_dummy_app.py",
-      "line": 61,
-      "severity": "critical",
-      "category": "injection",
-      "confidence": 0.9,
-      "comment": "Unsafe deserialization using pickle.loads.",
-      "suggested_fix": "Do not deserialize untrusted data with pickle."
-    },
-    {
-      "file": "vulnerable_dummy_app.py",
-      "line": 26,
-      "severity": "high",
-      "category": "secrets",
-      "confidence": 0.9,
-      "comment": "Possible hardcoded secret or credential.",
-      "suggested_fix": "Move secrets into environment variables or a secret manager."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Possible command execution risk.",
+      "suggested_fix": "Avoid shell=True and avoid passing user input to command execution. Use argument arrays and allowlisted commands."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 46,
       "severity": "high",
       "category": "path_traversal",
-      "confidence": 0.9,
-      "comment": "Possible path traversal from user-controlled file path.",
-      "suggested_fix": "Normalize paths and restrict reads to an allowed directory."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Possible path traversal from a string-built file path.",
+      "suggested_fix": "Normalize paths, reject '..' traversal, and restrict file access to an allowed base directory."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 81,
       "severity": "high",
       "category": "ssrf",
-      "confidence": 0.9,
-      "comment": "Possible SSRF from fetching a user-controlled URL.",
-      "suggested_fix": "Validate URLs and block internal/private network targets."
-    },
-    {
-      "file": "vulnerable_dummy_app.py",
-      "line": 103,
-      "severity": "high",
-      "category": "data_leak",
-      "confidence": 0.9,
-      "comment": "Environment variables may be exposed.",
-      "suggested_fix": "Never return environment variables in HTTP responses."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Possible SSRF from an outbound request using a variable that may be user-controlled.",
+      "suggested_fix": "Validate outbound URLs, allowlist expected hosts, and block private/internal network targets."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 115,
       "severity": "medium",
       "category": "insecure_config",
-      "confidence": 0.9,
+      "confidence": 0.8,
+      "status": "likely",
       "comment": "Debug mode appears to be enabled.",
-      "suggested_fix": "Disable debug mode in production."
+      "suggested_fix": "Disable debug mode in production and enable it only in local development."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 54,
       "severity": "medium",
       "category": "xss",
-      "confidence": 0.9,
-      "comment": "Possible reflected XSS from unsanitized user input in HTML response.",
-      "suggested_fix": "Escape user input before rendering HTML."
-    },
-    {
-      "file": "vulnerable_dummy_app.py",
-      "line": 97,
-      "severity": "medium",
-      "category": "xss",
-      "confidence": 0.9,
-      "comment": "Possible reflected XSS from unsanitized user input in HTML response.",
-      "suggested_fix": "Escape user input before rendering HTML."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Possible XSS from unsanitized HTML output.",
+      "suggested_fix": "Escape user input before rendering HTML and prefer framework-safe templating APIs."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 89,
       "severity": "medium",
       "category": "access_control",
-      "confidence": 0.9,
+      "confidence": 0.5,
+      "status": "needs_context",
       "comment": "Possible open redirect.",
-      "suggested_fix": "Only allow redirects to trusted relative paths or allowlisted domains."
+      "suggested_fix": "Only redirect to trusted relative paths or explicitly allowlisted domains."
+    },
+    {
+      "file": "vulnerable_dummy_app.py",
+      "line": 107,
+      "severity": "medium",
+      "category": "insecure_config",
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Cookie-setting code detected. Review whether Secure, HttpOnly, and SameSite flags are set.",
+      "suggested_fix": "Set Secure, HttpOnly, and SameSite=Lax or SameSite=Strict for session cookies."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 108,
       "severity": "medium",
       "category": "insecure_config",
-      "confidence": 0.9,
-      "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
-      "suggested_fix": "Set secure=True, httponly=True, and samesite='Lax' or 'Strict'."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Cookie-setting code detected. Review whether Secure, HttpOnly, and SameSite flags are set.",
+      "suggested_fix": "Set Secure, HttpOnly, and SameSite=Lax or SameSite=Strict for session cookies."
     },
     {
       "file": "vulnerable_dummy_app.py",
       "line": 110,
       "severity": "medium",
       "category": "insecure_config",
-      "confidence": 0.9,
-      "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
-      "suggested_fix": "Set secure=True, httponly=True, and samesite='Lax' or 'Strict'."
-    },
-    {
-      "file": "vulnerable_dummy_app.py",
-      "line": 96,
-      "severity": "medium",
-      "category": "logic_bug",
-      "confidence": 0.9,
-      "comment": "Possible predictable token generation.",
-      "suggested_fix": "Use cryptographically secure random tokens."
+      "confidence": 0.5,
+      "status": "needs_context",
+      "comment": "Cookie-setting code detected. Review whether Secure, HttpOnly, and SameSite flags are set.",
+      "suggested_fix": "Set Secure, HttpOnly, and SameSite=Lax or SameSite=Strict for session cookies."
     }
   ],
   "unknown_values": []

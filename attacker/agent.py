@@ -1,8 +1,7 @@
 from google.adk.agents.llm_agent import Agent
 
 from pathlib import Path
-from typing import Dict, Any
-import json
+from typing import Dict, Any, Iterable
 import re
 
 
@@ -23,8 +22,36 @@ injection, auth_bypass, access_control, secrets, insecure_config,
 xss, path_traversal, ssrf, dependency, logic_bug, dos, data_leak,
 other, undefined
 
+Use only these status values:
+confirmed, likely, needs_context, informational, likely_false_positive
+
 Return findings with:
-file, line, severity, category, confidence, comment, suggested_fix.
+file, line, severity, category, confidence, status, comment, suggested_fix.
+
+Important triage rule:
+Do not treat a risky source as a vulnerability by itself. Prefer source + sink + context.
+For example, System.getenv("PORT") used to configure a server port is informational,
+not a data leak. Environment variables become data leaks when they are returned to
+clients, logged, rendered into templates, exposed by debug pages, or included in errors.
+""",
+)
+
+
+defender_agent = Agent(
+    model="gemini-2.5-flash",
+    name="defender_agent",
+    description="Defender agent that triages attacker findings using nearby code context.",
+    instruction="""
+You are the defender code-review agent.
+
+Your job is to review attacker findings using nearby source code context.
+
+If the context supports the finding, keep it.
+If the context is suspicious but incomplete, use needs_context.
+If the context shows normal safe usage, use informational or likely_false_positive.
+
+Return findings with:
+file, line, severity, category, confidence, status, comment, suggested_fix.
 """,
 )
 
@@ -54,7 +81,89 @@ VALID_SEVERITIES = {
     "undefined",
 }
 
+VALID_STATUSES = {
+    "confirmed",
+    "likely",
+    "needs_context",
+    "informational",
+    "likely_false_positive",
+}
+
 UNKNOWN_VALUES = []
+
+SKIP_PATH_PARTS = {
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "vendor",
+    "dist",
+    "build",
+    "target",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "coverage",
+}
+
+SKIP_SUFFIXES = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".jar",
+    ".war",
+    ".class",
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".mp4",
+    ".mov",
+    ".mp3",
+    ".woff",
+    ".woff2",
+    ".ttf",
+}
+
+SCAN_SUFFIXES = {
+    ".py",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".go",
+    ".java",
+    ".kt",
+    ".kts",
+    ".cs",
+    ".php",
+    ".rb",
+    ".rs",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".h",
+    ".hpp",
+    ".swift",
+    ".scala",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ps1",
+    ".html",
+    ".htm",
+    ".vue",
+    ".svelte",
+}
+
+MAX_FILE_BYTES = 1_000_000
 
 
 async def get_repo_files_for_review(
@@ -77,16 +186,41 @@ async def get_repo_files_for_review(
     return review_data
 
 
+def should_scan_file(file_path: Path) -> bool:
+    if any(part in SKIP_PATH_PARTS for part in file_path.parts):
+        return False
+
+    suffix = file_path.suffix.lower()
+
+    if suffix in SKIP_SUFFIXES:
+        return False
+
+    if suffix not in SCAN_SUFFIXES:
+        return False
+
+    try:
+        if file_path.stat().st_size > MAX_FILE_BYTES:
+            return False
+    except OSError:
+        return False
+
+    return True
+
+
 def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
     repo_root = Path(repo_path)
 
     files = []
 
     if repo_root.is_file():
-        paths = [repo_root]
+        paths = [repo_root] if should_scan_file(repo_root) else []
         base = repo_root.parent
     else:
-        paths = [p for p in repo_root.rglob("*") if p.is_file()]
+        paths = [
+            p
+            for p in repo_root.rglob("*")
+            if p.is_file() and should_scan_file(p)
+        ]
         base = repo_root
 
     for file_path in paths:
@@ -113,6 +247,43 @@ def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
     }
 
 
+def normalize_enum(
+    value: str,
+    valid_values: set[str],
+    fallback: str,
+    value_type: str,
+    relative_path: str,
+    line: int,
+) -> str:
+    normalized = str(value).lower().strip()
+
+    if normalized not in valid_values:
+        UNKNOWN_VALUES.append(
+            {
+                "type": value_type,
+                "invalid_value": normalized,
+                "replacement": fallback,
+                "file": relative_path,
+                "line": line,
+            }
+        )
+        return fallback
+
+    return normalized
+
+
+def confidence_from_status(status: str) -> float:
+    values = {
+        "confirmed": 0.95,
+        "likely": 0.8,
+        "needs_context": 0.5,
+        "informational": 0.3,
+        "likely_false_positive": 0.15,
+    }
+
+    return values.get(status, 0.5)
+
+
 def add_code_comment(
     review_data: dict,
     relative_path: str,
@@ -120,40 +291,44 @@ def add_code_comment(
     comment: str,
     severity: str = "medium",
     category: str = "other",
-    confidence: float = 0.5,
+    confidence: float | None = None,
     suggested_fix: str = "",
+    status: str = "likely",
 ):
-    severity = str(severity).lower().strip()
-    category = str(category).lower().strip()
+    severity = normalize_enum(
+        severity,
+        VALID_SEVERITIES,
+        "undefined",
+        "severity",
+        relative_path,
+        line,
+    )
 
-    if severity not in VALID_SEVERITIES:
-        UNKNOWN_VALUES.append(
-            {
-                "type": "severity",
-                "invalid_value": severity,
-                "replacement": "undefined",
-                "file": relative_path,
-                "line": line,
-            }
-        )
-        severity = "undefined"
+    category = normalize_enum(
+        category,
+        VALID_CATEGORIES,
+        "undefined",
+        "category",
+        relative_path,
+        line,
+    )
 
-    if category not in VALID_CATEGORIES:
-        UNKNOWN_VALUES.append(
-            {
-                "type": "category",
-                "invalid_value": category,
-                "replacement": "undefined",
-                "file": relative_path,
-                "line": line,
-            }
-        )
-        category = "undefined"
+    status = normalize_enum(
+        status,
+        VALID_STATUSES,
+        "needs_context",
+        "status",
+        relative_path,
+        line,
+    )
+
+    if confidence is None:
+        confidence = confidence_from_status(status)
 
     try:
         confidence = max(0.0, min(1.0, float(confidence)))
     except Exception:
-        confidence = 0.5
+        confidence = confidence_from_status(status)
 
     for file in review_data["files"]:
         if file["relative_path"] == relative_path:
@@ -163,6 +338,7 @@ def add_code_comment(
                     "severity": severity,
                     "category": category,
                     "confidence": confidence,
+                    "status": status,
                     "comment": comment,
                     "suggested_fix": suggested_fix,
                 }
@@ -176,116 +352,142 @@ def line_number(content: str, index: int) -> int:
     return content[:index].count("\n") + 1
 
 
-def scan_file_for_vulnerabilities(review_data: dict, file: dict):
+def iter_regex_matches(pattern: str, content: str) -> Iterable[re.Match]:
+    return re.finditer(
+        pattern,
+        content,
+        re.IGNORECASE | re.MULTILINE | re.DOTALL,
+    )
+
+
+def add_matches(review_data: dict, file: dict, check: dict):
     content = file["content"]
     relative_path = file["relative_path"]
 
+    for match in iter_regex_matches(check["pattern"], content):
+        add_code_comment(
+            review_data=review_data,
+            relative_path=relative_path,
+            line=line_number(content, match.start()),
+            severity=check.get("severity", "medium"),
+            category=check.get("category", "other"),
+            confidence=check.get("confidence"),
+            status=check.get("status", "likely"),
+            comment=check.get("comment", "Possible security issue detected."),
+            suggested_fix=check.get("suggested_fix", "Review and fix if exploitable."),
+        )
+
+
+def scan_file_for_vulnerabilities(review_data: dict, file: dict):
     checks = [
         {
-            "pattern": r"DEBUG\s*=\s*True|debug\s*=\s*True|app\.run\s*\([^)]*debug\s*=\s*True",
+            "pattern": r"\b(DEBUG|debug)\s*=\s*True\b|app\.run\s*\([^)]*debug\s*=\s*True",
             "severity": "medium",
             "category": "insecure_config",
+            "status": "likely",
             "comment": "Debug mode appears to be enabled.",
-            "suggested_fix": "Disable debug mode in production.",
+            "suggested_fix": "Disable debug mode in production and enable it only in local development.",
         },
         {
-            "pattern": r"SECRET_KEY\s*=\s*[\"'][^\"']+[\"']|password\s*=\s*[\"'][^\"']+[\"']|api_key\s*=\s*[\"'][^\"']+[\"']|secret\s*=\s*[\"'][^\"']+[\"']",
-            "severity": "high",
-            "category": "secrets",
-            "comment": "Possible hardcoded secret or credential.",
-            "suggested_fix": "Move secrets into environment variables or a secret manager.",
-        },
-        {
-            "pattern": r"execute\s*\(\s*f[\"']|execute\s*\([^)]*\+|createStatement\s*\(|Statement\s+\w+",
+            "pattern": r"(execute|query|raw)\s*\(\s*f['\"]|(?:execute|query|raw)\s*\([^\n;)]*\+\s*[^\n;)]*\)|createStatement\s*\(\s*\)",
             "severity": "critical",
             "category": "injection",
+            "status": "needs_context",
             "comment": "Possible SQL injection from raw query construction.",
-            "suggested_fix": "Use parameterized queries or prepared statements.",
+            "suggested_fix": "Use parameterized queries, prepared statements, or a safe ORM API.",
         },
         {
             "pattern": r"subprocess\.[a-zA-Z_]+\([^)]*shell\s*=\s*True|Runtime\.getRuntime\(\)\.exec\s*\(|exec\.Command\s*\(",
             "severity": "critical",
             "category": "injection",
+            "status": "needs_context",
             "comment": "Possible command execution risk.",
-            "suggested_fix": "Avoid executing commands with user-controlled input.",
+            "suggested_fix": "Avoid shell=True and avoid passing user input to command execution. Use argument arrays and allowlisted commands.",
         },
         {
-            "pattern": r"open\s*\([^)]*\+|new\s+File\s*\([^)]*\+|Paths\.get\s*\([^)]*\+|os\.Open\s*\([^)]*\+",
+            "pattern": r"open\s*\([^\n)]*\+|new\s+File\s*\([^\n)]*\+|Paths\.get\s*\([^\n)]*\+|os\.Open\s*\([^\n)]*\+",
             "severity": "high",
             "category": "path_traversal",
-            "comment": "Possible path traversal from string-built file path.",
-            "suggested_fix": "Normalize paths and restrict access to an allowed directory.",
+            "status": "needs_context",
+            "comment": "Possible path traversal from a string-built file path.",
+            "suggested_fix": "Normalize paths, reject '..' traversal, and restrict file access to an allowed base directory.",
         },
         {
-            "pattern": r"return\s+f[\"'].*\{.*\}.*[\"']|innerHTML|dangerouslySetInnerHTML",
+            "pattern": r"return\s+f['\"].*\{.*\}.*['\"]|innerHTML\s*=|dangerouslySetInnerHTML",
             "severity": "medium",
             "category": "xss",
+            "status": "needs_context",
             "comment": "Possible XSS from unsanitized HTML output.",
-            "suggested_fix": "Escape user input before rendering HTML.",
+            "suggested_fix": "Escape user input before rendering HTML and prefer framework-safe templating APIs.",
         },
         {
-            "pattern": r"pickle\.loads\s*\(|new\s+ObjectInputStream\s*\(",
+            "pattern": r"pickle\.loads\s*\(|pickle\.load\s*\(|new\s+ObjectInputStream\s*\(",
             "severity": "critical",
             "category": "injection",
+            "status": "likely",
             "comment": "Possible unsafe deserialization.",
-            "suggested_fix": "Do not deserialize untrusted data.",
+            "suggested_fix": "Do not deserialize untrusted data. Use a safe format such as JSON with schema validation.",
         },
         {
-            "pattern": r"requests\.get\s*\(\s*url|requests\.post\s*\(\s*url|http\.Get\s*\(|http\.Post\s*\(|fetch\s*\(",
+            "pattern": r"requests\.(get|post|put|delete)\s*\(\s*(url|request\.|req\.|params|input)|http\.(Get|Post)\s*\(\s*(url|r\.|req\.)|fetch\s*\(\s*(url|req\.|request\.)",
             "severity": "high",
             "category": "ssrf",
-            "comment": "Possible SSRF or unsafe outbound request.",
-            "suggested_fix": "Validate outbound URLs and block internal network targets.",
+            "status": "needs_context",
+            "comment": "Possible SSRF from an outbound request using a variable that may be user-controlled.",
+            "suggested_fix": "Validate outbound URLs, allowlist expected hosts, and block private/internal network targets.",
         },
         {
-            "pattern": r"redirect\s*\(\s*next_url|redirect\s*\(\s*request\.|res\.redirect\s*\(",
+            "pattern": r"redirect\s*\(\s*(next_url|request\.|req\.)|res\.redirect\s*\(\s*(req\.|request\.|next)",
             "severity": "medium",
             "category": "access_control",
+            "status": "needs_context",
             "comment": "Possible open redirect.",
-            "suggested_fix": "Only redirect to trusted relative paths or allowlisted domains.",
+            "suggested_fix": "Only redirect to trusted relative paths or explicitly allowlisted domains.",
         },
         {
-            "pattern": r"dict\s*\(\s*os\.environ\s*\)|os\.environ|os\.Getenv\s*\(|System\.getenv\s*\(|process\.env",
+            "pattern": r"(print|console\.log|logger\.\w+|logging\.\w+|log\.\w+|fmt\.Printf)\s*\([^\n)]*(dict\s*\(\s*os\.environ\s*\)|os\.environ|os\.getenv\s*\(|os\.Getenv\s*\(|System\.getenv\s*\(|process\.env)",
+            "severity": "high",
+            "category": "data_leak",
+            "status": "likely",
+            "comment": "Environment variable value appears to be written to logs or stdout.",
+            "suggested_fix": "Do not log environment variables. Log only safe names or redacted values.",
+        },
+        {
+            "pattern": r"(return|jsonify|Response|send|res\.send|render_template|responseObserver\.onNext)\s*\([^\n)]*(dict\s*\(\s*os\.environ\s*\)|os\.environ|os\.getenv\s*\(|os\.Getenv\s*\(|System\.getenv\s*\(|process\.env)",
+            "severity": "high",
+            "category": "data_leak",
+            "status": "likely",
+            "comment": "Environment variable value appears to be returned to a client.",
+            "suggested_fix": "Never return environment variables to users. Return redacted diagnostic information instead.",
+        },
+        {
+            "pattern": r"(raise|throw)\s+[^\n;]*(dict\s*\(\s*os\.environ\s*\)|os\.environ|os\.getenv\s*\(|os\.Getenv\s*\(|System\.getenv\s*\(|process\.env)",
             "severity": "medium",
             "category": "data_leak",
-            "comment": "Environment variable access detected. Review for secret exposure.",
-            "suggested_fix": "Avoid exposing environment variables in responses or logs.",
+            "status": "likely",
+            "comment": "Environment variable value may be included in an exception message.",
+            "suggested_fix": "Avoid putting secrets or environment values in exception messages.",
         },
         {
-            "pattern": r"set_cookie\s*\([^)]*\)|Set-Cookie|http\.SetCookie\s*\(",
+            "pattern": r"set_cookie\s*\([^\n)]*\)|Set-Cookie|http\.SetCookie\s*\(",
             "severity": "medium",
             "category": "insecure_config",
-            "comment": "Cookie may be missing Secure, HttpOnly, or SameSite flags.",
-            "suggested_fix": "Set Secure, HttpOnly, and SameSite cookie flags.",
+            "status": "needs_context",
+            "comment": "Cookie-setting code detected. Review whether Secure, HttpOnly, and SameSite flags are set.",
+            "suggested_fix": "Set Secure, HttpOnly, and SameSite=Lax or SameSite=Strict for session cookies.",
         },
         {
-            "pattern": r"token\s*=\s*.*\+\s*[\"'][^\"']*[0-9]{3,}[^\"']*[\"']",
-            "severity": "medium",
-            "category": "logic_bug",
-            "comment": "Possible predictable token generation.",
-            "suggested_fix": "Use cryptographically secure random tokens.",
-        },
-        {
-            "pattern": r"log\.Printf\s*\(|fmt\.Printf\s*\(|console\.log\s*\(|logger\.info\s*\(",
-            "severity": "low",
+            "pattern": r"(logger\.\w+|logging\.\w+|console\.log|log\.Printf|fmt\.Printf)\s*\([^\n)]*(password|passwd|secret|token|api[_-]?key|authorization|cookie|session|credential|ssn)",
+            "severity": "high",
             "category": "data_leak",
-            "comment": "Logging detected. Review for sensitive data exposure.",
-            "suggested_fix": "Avoid logging secrets, tokens, passwords, or PII.",
+            "status": "likely",
+            "comment": "Logging may expose sensitive data.",
+            "suggested_fix": "Remove sensitive values from logs or redact them before logging.",
         },
     ]
 
     for check in checks:
-        for match in re.finditer(check["pattern"], content, re.IGNORECASE):
-            add_code_comment(
-                review_data=review_data,
-                relative_path=relative_path,
-                line=line_number(content, match.start()),
-                severity=check["severity"],
-                category=check["category"],
-                confidence=0.9,
-                comment=check["comment"],
-                suggested_fix=check["suggested_fix"],
-            )
+        add_matches(review_data, file, check)
 
 
 def run_attacker_scan(review_data: dict):
@@ -313,9 +515,239 @@ def get_all_findings(review_data: dict):
     return findings
 
 
-def export_review_report(review_data: dict):
-    findings = get_all_findings(review_data)
+def get_code_context(
+    review_data: dict,
+    relative_path: str,
+    line: int,
+    radius: int = 6,
+) -> str:
+    for file in review_data["files"]:
+        if file["relative_path"] == relative_path:
+            lines = file["content"].splitlines()
 
+            if not lines:
+                return ""
+
+            start = max(1, line - radius)
+            end = min(len(lines), line + radius)
+
+            context_lines = []
+
+            for line_no in range(start, end + 1):
+                prefix = ">>" if line_no == line else "  "
+                context_lines.append(f"{prefix} {line_no}: {lines[line_no - 1]}")
+
+            return "\n".join(context_lines)
+
+    return ""
+
+
+def context_has_any(code_context: str, words: list[str]) -> bool:
+    lowered = code_context.lower()
+    return any(word.lower() in lowered for word in words)
+
+
+def context_has_all(code_context: str, words: list[str]) -> bool:
+    lowered = code_context.lower()
+    return all(word.lower() in lowered for word in words)
+
+
+def defend_finding(review_data: dict, finding: dict) -> dict:
+    code_context = get_code_context(
+        review_data=review_data,
+        relative_path=finding["file"],
+        line=finding["line"],
+    )
+
+    severity = finding.get("severity", "medium")
+    category = finding.get("category", "other")
+    status = finding.get("status", "needs_context")
+    comment = finding.get("comment", "")
+    suggested_fix = finding.get("suggested_fix", "")
+
+    if category == "insecure_config" and "cookie" in comment.lower():
+        if context_has_all(code_context, ["secure", "httponly", "samesite"]):
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "Cookie security flags appear to be present in the nearby code."
+            suggested_fix = "No cookie flag fix is required based on the provided context."
+
+    elif category == "path_traversal":
+        if context_has_any(
+            code_context,
+            [
+                "safe_join",
+                "secure_filename",
+                "resolve()",
+                "realpath",
+                "normalize",
+                "startswith",
+                "allowed",
+            ],
+        ):
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "Path handling appears to include normalization, allowlisting, or safe path checks."
+            suggested_fix = "No path traversal fix is required based on the provided context."
+
+    elif category == "ssrf":
+        if context_has_any(
+            code_context,
+            [
+                "allowlist",
+                "allowed_hosts",
+                "urlparse",
+                "private",
+                "localhost",
+                "127.0.0.1",
+                "169.254",
+                "block",
+            ],
+        ):
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "Outbound URL handling appears to include allowlist or private-network checks."
+            suggested_fix = "No SSRF fix is required based on the provided context."
+
+    elif category == "xss":
+        if context_has_any(
+            code_context,
+            [
+                "escape",
+                "html.escape",
+                "sanitize",
+                "bleach.clean",
+                "textcontent",
+            ],
+        ):
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "Output appears to be escaped or sanitized in the nearby code."
+            suggested_fix = "No XSS fix is required based on the provided context."
+
+    elif category == "data_leak":
+        has_sink = context_has_any(
+            code_context,
+            [
+                "logger.",
+                "logging.",
+                "console.log",
+                "print(",
+                "return ",
+                "jsonify(",
+                "response(",
+                "res.send",
+                "render_template",
+                "throw ",
+                "raise ",
+                "responseobserver.onnext",
+            ],
+        )
+
+        has_sensitive_value = context_has_any(
+            code_context,
+            [
+                "password",
+                "passwd",
+                "secret",
+                "token",
+                "api_key",
+                "apikey",
+                "authorization",
+                "cookie",
+                "session",
+                "credential",
+                "ssn",
+                "os.environ",
+                "os.getenv",
+                "system.getenv",
+                "process.env",
+            ],
+        )
+
+        if has_sink and has_sensitive_value:
+            severity = "high"
+            status = "likely"
+            comment = "The nearby code shows sensitive data near a logging, response, template, or exception sink."
+            suggested_fix = "Remove the sensitive value from the sink or redact it before use."
+        else:
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "The nearby code does not clearly show sensitive data flowing into an exposure sink."
+            suggested_fix = "No data leak fix is required based on the provided context."
+
+    elif category == "injection":
+        if context_has_any(
+            code_context,
+            [
+                "preparedstatement",
+                "parameterized",
+                "params",
+                "bindparam",
+                "?",
+                "%s",
+                "$1",
+            ],
+        ) and not context_has_any(
+            code_context,
+            [
+                "shell=true",
+                "shell = true",
+                "runtime.getruntime().exec",
+            ],
+        ):
+            severity = "low"
+            status = "likely_false_positive"
+            comment = "The nearby code appears to use parameter binding or prepared statements."
+            suggested_fix = "No injection fix is required based on the provided context."
+        elif status not in {"confirmed", "likely"}:
+            status = "needs_context"
+
+    elif status not in {"confirmed", "likely"}:
+        status = "needs_context"
+
+    return {
+        "file": finding.get("file"),
+        "line": finding.get("line"),
+        "severity": severity,
+        "category": category,
+        "confidence": confidence_from_status(status),
+        "status": status,
+        "comment": comment,
+        "suggested_fix": suggested_fix,
+    }
+
+
+def run_defender_triage(review_data: dict, findings: list[dict]) -> list[dict]:
+    defended_findings = []
+
+    for finding in findings:
+        defended_findings.append(defend_finding(review_data, finding))
+
+    return defended_findings
+
+
+def dedupe_findings(findings: list[dict]) -> list[dict]:
+    seen = set()
+    unique_findings = []
+
+    for finding in findings:
+        key = (
+            finding.get("file"),
+            finding.get("category"),
+            finding.get("comment"),
+        )
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+        unique_findings.append(finding)
+
+    return unique_findings
+
+
+def sort_findings(findings: list[dict]) -> list[dict]:
     severity_order = {
         "critical": 4,
         "high": 3,
@@ -324,20 +756,39 @@ def export_review_report(review_data: dict):
         "undefined": 0,
     }
 
+    status_order = {
+        "confirmed": 4,
+        "likely": 3,
+        "needs_context": 2,
+        "informational": 1,
+        "likely_false_positive": 0,
+    }
+
     findings.sort(
         key=lambda f: (
             severity_order.get(f["severity"], 0),
-            f["confidence"],
+            status_order.get(f.get("status", "needs_context"), 0),
+            f.get("confidence", 0.5),
         ),
         reverse=True,
     )
 
+    return findings
+
+
+def export_review_report(review_data: dict):
+    attack_findings = get_all_findings(review_data)
+    attack_findings = dedupe_findings(attack_findings)
+
+    defended_findings = run_defender_triage(review_data, attack_findings)
+    defended_findings = dedupe_findings(defended_findings)
+    defended_findings = sort_findings(defended_findings)
+
     return {
-        "schema_version": "1.0",
         "repo_path": review_data["repo_path"],
         "total_files": len(review_data["files"]),
-        "total_findings": len(findings),
-        "findings": findings,
+        "total_findings": len(defended_findings),
+        "findings": defended_findings,
         "unknown_values": UNKNOWN_VALUES,
     }
 
@@ -348,14 +799,3 @@ def generate_report(repo_path: str) -> dict:
     return export_review_report(review_data)
 
 
-# if __name__ == "__main__":
-#     repo_path = r"C:\Users\Aidan\OneDrive\Desktop\hackathon 2\vulnerable_dummy_app.py"
-
-#     report = generate_report(repo_path)
-
-#     print(json.dumps(report, indent=2))
-
-#     with open("review_report.json", "w", encoding="utf-8") as f:
-#         json.dump(report, f, indent=2)
-
-#     print("Saved report to review_report.json")

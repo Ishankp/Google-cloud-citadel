@@ -32,6 +32,7 @@ VALID_SEVERITIES = {
 UNKNOWN_VALUES = []
 
 
+
 def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
     repo_root = Path(repo_path)
 
