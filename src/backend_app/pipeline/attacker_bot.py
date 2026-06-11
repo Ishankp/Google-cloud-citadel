@@ -39,6 +39,7 @@ VALID_SEVERITIES = {
 UNKNOWN_VALUES = []
 
 
+
 def load_repo_for_review(repo_path: str) -> Dict[str, Any]:
     """Load files from `repo_path` into the review data structure.
 

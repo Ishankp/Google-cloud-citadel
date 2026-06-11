@@ -23,7 +23,13 @@ from backend_app.pipeline.attacker_bot import (
     export_review_report,
 )
 
+from attacker.agent import (
+    get_repo_files_for_review,
+    run_attacker_scan,
+    export_review_report,
+)
 
+print("import works")
 app = FastAPI(title="Cloud-Citadel Backend")
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 
@@ -101,21 +107,25 @@ async def run_report(
     download_path: str = Form(default="temp_code/downloads"),
 ) -> JSONResponse:
     client = get_mcp_client()
-    report = await client.project_report(project_url, selected_folder, download_path)
-    download_result = None
-    if selected_folder:
-        try:
-            download_resp = await client.download_folder(project_url, selected_folder, download_path)
-            download_result = download_resp
-        except Exception as exc:
-            download_result = {"status": "error", "error": str(exc)}
+
+    review_data = await get_repo_files_for_review(
+        client=client,
+        project_url=project_url,
+        selected_folder=selected_folder,
+        download_path=download_path,
+    )
+
+    run_attacker_scan(review_data)
+    report = export_review_report(review_data)
+
     payload = {
         "project_url": project_url,
         "selected_folder": selected_folder,
         "download_path": download_path,
         "report": report,
-        "download": download_result,
+        "download": review_data.get("download"),
     }
+
     return JSONResponse(payload)
 
 
